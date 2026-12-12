@@ -1,0 +1,1 @@
+export MIX_ENV=test; mix compile --warnings-as-errors --force && if [ "$(id -u)" = 0 ]; then setpriv --bounding-set=-dac_override,-dac_read_search -- mix test --warnings-as-errors; else mix test --warnings-as-errors; fi
