@@ -1,4 +1,10 @@
-.claude/
+# Claude Code's own files stay on each machine, except the shared settings
+# and the files they name.
+.claude/*
+!.claude/settings.json
+!.claude/hooks/
+!.claude/push-check.sh
+!.claude/push-check.cmd
 /_build/
 /deps/
 /cover/
