@@ -581,9 +581,14 @@ defmodule Wallboard.Sources.Codex do
   end
 
   # The tokens of every reply. A file in the older shape has no reply
-  # records, only one total for the whole chat, so that total stands in.
+  # records, only one total for the whole chat, so that total stands in,
+  # and a copied chat carried on keeps it under its new replies.
   defp tokens([], tallies), do: Enum.sum(Enum.map(tallies, &(&1[:total_tokens] || 0)))
-  defp tokens(reqs, _), do: Enum.sum(Enum.map(reqs, &(&1.input + &1.cache_read + &1.output)))
+
+  defp tokens(reqs, tallies),
+    do:
+      Enum.sum(Enum.map(tallies, &(&1[:copied_tokens] || 0))) +
+        Enum.sum(Enum.map(reqs, &(&1.input + &1.cache_read + &1.output)))
 
   @imports "external_agent_session_imports.json"
   # A copy's file is written within a second of the time Codex notes for
