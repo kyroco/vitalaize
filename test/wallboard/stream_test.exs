@@ -920,6 +920,8 @@ defmodule Wallboard.StreamTest do
       # The collector loses its place while one session ends, so it sends
       # no end for it. The hub does not guess.
       kill_collector(w)
+      # Seen gone first, so the wait below is for the new stream, not the old one.
+      wait_until(fn -> card(other).stale end)
       File.rm_rf!(Path.join(c.collector.collector.dir, "outbox"))
       agents(c, [{other, busy}])
       w = start_collector(c)
@@ -942,6 +944,8 @@ defmodule Wallboard.StreamTest do
       drained(w)
 
       kill_collector(w)
+      # Seen gone first, so the wait below is for the new stream, not the old one.
+      wait_until(fn -> card(@claude_id).stale end)
       w = start_collector(c)
       wait_until(fn -> not card(@claude_id).stale end)
       # Its status has not changed, and is said again all the same.
