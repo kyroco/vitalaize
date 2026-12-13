@@ -348,6 +348,15 @@ defmodule Wallboard.Store do
     |> Enum.map(& &1.run_id)
   end
 
+  @doc "Runs not finished when last saved, created before `before` (Unix seconds)."
+  def unfinished_runs(repo, before) do
+    query(
+      "SELECT run_id FROM gh_runs WHERE repo = ?1 AND status IS NOT 'completed' AND created_at < ?2",
+      [repo, before]
+    )
+    |> Enum.map(& &1.run_id)
+  end
+
   @doc "How many finished runs still wait for their jobs to be saved."
   def runs_missing_jobs_count(repo) do
     case query(
