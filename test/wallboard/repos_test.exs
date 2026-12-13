@@ -759,6 +759,31 @@ defmodule Wallboard.ReposTest do
       assert names(GitHub.totals(red).red) == ~w(boosters)
     end
 
+    test "main is red when its newest push run timed out or failed to start, gate or no gate" do
+      state = fn conclusion ->
+        repos =
+          two_repos([
+            {"acme/rockets",
+             [
+               run(1, "gate.yml", sha: "new", ago_min: 10, conclusion: conclusion),
+               run(2, "gate.yml", sha: "old", ago_min: 60)
+             ]},
+            {"acme/boosters",
+             [
+               run(3, "ci.yml", sha: "new", ago_min: 10, conclusion: conclusion),
+               run(4, "ci.yml", sha: "old", ago_min: 60)
+             ]}
+          ])
+
+        t = GitHub.totals(repos)
+        {names(t.green), names(t.red)}
+      end
+
+      assert state.("timed_out") == {[], ~w(rockets boosters)}
+      assert state.("startup_failure") == {[], ~w(rockets boosters)}
+      assert state.("success") == {~w(rockets boosters), []}
+    end
+
     test "the status line never says a repo with no gate is waiting for a gate run" do
       note = fn runs -> runs |> two_repos() |> WallboardWeb.BoardLive.main_unknown_note() end
 
