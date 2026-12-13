@@ -97,6 +97,21 @@ defmodule Wallboard.BudgetTest do
     assert Budget.over(settings(%{claude_dollars: 200}), noon(today())) == []
   end
 
+  test "a day ends at midnight in the timezone setting, not in the machine's own zone" do
+    # 5:30 PM and 9 PM Eastern on January 15, which in Paris are 11:30 PM
+    # that day and 3 AM the next.
+    spent = ~U[2027-01-15 22:30:00Z]
+    now = ~U[2027-01-16 02:00:00Z]
+    put("a", "claude", spent, 162.4, 1)
+
+    in_zone = fn zone ->
+      Settings.merge(Settings.defaults(), %{budget: %{claude_dollars: 150}, timezone: zone})
+    end
+
+    assert [%{since: ~D[2027-01-15]}] = Budget.over(in_zone.("America/New_York"), now)
+    assert Budget.over(in_zone.("Europe/Paris"), now) == []
+  end
+
   test "what was spent shows to the cent, never as the limit it passed" do
     spent = fn total, limit ->
       Budget.describe(%{
