@@ -30,14 +30,15 @@ defmodule Wallboard.BudgetTest do
   defp settings(budget, alerts \\ %{}),
     do: Settings.merge(Settings.defaults(), %{budget: budget, alerts: alerts})
 
-  # Noon on a local day, as a DateTime: the board counts days in local time.
+  # Noon on a day in the default `timezone` setting, as a DateTime.
   defp noon(%Date{} = day) do
-    {:ok, naive} = NaiveDateTime.new(day, ~T[12:00:00])
-    [utc | _] = :calendar.local_time_to_universal_time_dst(NaiveDateTime.to_erl(naive))
-    utc |> NaiveDateTime.from_erl!() |> DateTime.from_naive!("Etc/UTC")
+    day
+    |> DateTime.new!(~T[12:00:00], Settings.defaults().timezone, Tz.TimeZoneDatabase)
+    |> DateTime.shift_zone!("Etc/UTC")
   end
 
-  defp today, do: Wallboard.Archive.Trends.local_day(System.os_time(:second))
+  defp today,
+    do: Wallboard.Archive.Trends.local_day(System.os_time(:second), Settings.defaults().timezone)
 
   defp put(id, tool, %DateTime{} = at, cost, tokens) do
     unix = DateTime.to_unix(at)
