@@ -8,8 +8,8 @@ defmodule Wallboard.Alerts do
     * Messages: runs notify.applescript, which tells the Messages app on this
       Mac to send an iMessage (or SMS) from the Apple ID signed in there. The
       message and the phone number go in as separate arguments, never pasted
-      into the script. Messages is a Mac app, so on Linux this is logged as
-      not sent.
+      into the script. Messages is a Mac app, so elsewhere a phone number
+      sends nothing and the board says so when it starts.
     * Slack: posts to an incoming webhook.
     * ntfy: posts to a topic on ntfy.sh (or your own ntfy server). Works on
       any phone with the ntfy app.
@@ -90,18 +90,35 @@ defmodule Wallboard.Alerts do
     end
   end
 
-  @doc "The channels that are set up in settings, in a fixed order."
-  def channels(settings) do
+  @doc """
+  The channels that are set up in settings, in a fixed order. Messages counts
+  only on a Mac (`os` as `:os.type/0` gives it), since osascript is only there.
+  """
+  def channels(settings, os \\ :os.type()) do
     a = Map.get(settings, :alerts, %{})
 
     [
-      {:messages, present?(a[:phone])},
+      {:messages, os == {:unix, :darwin} and present?(a[:phone])},
       {:slack, present?(a[:slack_webhook])},
       {:ntfy, present?(a[:ntfy_topic])},
       {:pushover, present?(a[:pushover_user]) and present?(a[:pushover_token])}
     ]
     |> Enum.filter(fn {_, on?} -> on? end)
     |> Enum.map(fn {channel, _} -> channel end)
+  end
+
+  @doc "What the board logs about alerts when it starts."
+  def start_lines(settings, os \\ :os.type()) do
+    mac_only =
+      if os != {:unix, :darwin} and present?(get_in(settings, [:alerts, :phone])),
+        do: ["Messages alerts need a Mac, so the phone number in settings sends nothing here."],
+        else: []
+
+    mac_only ++
+      case channels(settings, os) do
+        [] -> ["Alerts are off (no phone, Slack, ntfy or Pushover in settings)."]
+        on -> ["Alerts go by #{Enum.map_join(on, ", ", &name/1)}."]
+      end
   end
 
   @doc "The alert text for one session."
