@@ -152,6 +152,25 @@ defmodule Wallboard.CodexCopyTest do
     assert card.detail.tokens == 33_345
   end
 
+  test "a carried-on copy keeps its old total once a new reply is saved", c do
+    later = DateTime.add(@copied, 900) |> DateTime.truncate(:second)
+
+    reply =
+      Jason.encode!(%{
+        timestamp: DateTime.to_iso8601(later),
+        type: "token_usage_record",
+        payload: %{
+          response_id: "r1",
+          usage: %{input_tokens: 1_000, cached_input_tokens: 400, output_tokens: 50}
+        }
+      })
+
+    write(c, @one, copy(@one) ++ carried_on(later) ++ [reply], later)
+
+    assert [card] = live(c, later)
+    assert card.detail.tokens == 33_345 + 1_050
+  end
+
   test "sessions started close together show different short ids", c do
     now = ~U[2026-10-01 18:40:00Z]
     write(c, @one, running(@one, now), now)
