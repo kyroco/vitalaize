@@ -108,22 +108,51 @@ defmodule Wallboard.Archive.Trends do
   @doc """
   Words for the GitHub heading while its history is still coming in, or nil
   when it is all there: first the runs of the backfill days, then the jobs
-  of each run (which carry runner time), a batch every few minutes.
+  of each run (which carry runner time), a batch every few minutes. A
+  repository whose runs cannot be read is named instead of waited for.
   """
   def github_loading(settings) do
     repos = Wallboard.Settings.repo_names(settings)
+    problems = Enum.flat_map(repos, &runs_problem(&1, poll_minutes(settings)))
+
+    readable =
+      Enum.reject(repos, &((Store.get_meta(GitHubCollector.runs_error_key(&1)) || "") != ""))
 
     cond do
-      Enum.any?(repos, &(!Store.get_meta("github_backfill:" <> &1))) ->
+      Enum.any?(readable, &(!Store.get_meta("github_backfill:" <> &1))) ->
         "Loading…"
 
       (n = repos |> Enum.map(&Store.runs_missing_jobs_count/1) |> Enum.sum()) > 0 ->
         "Loading job times, #{thousands(n)} #{if n == 1, do: "run", else: "runs"} to go"
 
+      problems != [] ->
+        Enum.join(problems, "; ")
+
       true ->
         nil
     end
   end
+
+  defp runs_problem(repo, minutes) do
+    case Store.get_meta(GitHubCollector.runs_error_key(repo)) do
+      "forbidden" ->
+        [
+          "Can't read #{repo}: it is not on GitHub, or the GitHub sign-in is not allowed to read it"
+        ]
+
+      "failed" ->
+        ["Can't read #{repo} right now, trying again #{every(minutes)}"]
+
+      _ ->
+        []
+    end
+  end
+
+  defp poll_minutes(settings),
+    do: max(div(get_in(settings, [:archive, :github_poll_seconds]) || 300, 60), 1)
+
+  defp every(1), do: "every minute"
+  defp every(minutes), do: "every #{minutes} minutes"
 
   @doc """
   Words for the Shipped heading: why a repository's pull requests cannot be
@@ -132,9 +161,8 @@ defmodule Wallboard.Archive.Trends do
   """
   def shipped_loading(settings) do
     repos = Wallboard.Settings.repo_names(settings)
-    minutes = max(div(get_in(settings, [:archive, :github_poll_seconds]) || 300, 60), 1)
 
-    case Enum.flat_map(repos, &prs_problem(&1, minutes)) do
+    case Enum.flat_map(repos, &prs_problem(&1, poll_minutes(settings))) do
       [] -> if Enum.any?(repos, &(!Store.get_meta("github_prs_backfill:" <> &1))), do: "Loading…"
       problems -> Enum.join(problems, "; ")
     end
@@ -146,8 +174,7 @@ defmodule Wallboard.Archive.Trends do
         ["Can't read pull requests in #{repo}: the GitHub sign-in is not allowed to"]
 
       "failed" ->
-        every = if minutes == 1, do: "every minute", else: "every #{minutes} minutes"
-        ["Can't read pull requests in #{repo} right now, trying again #{every}"]
+        ["Can't read pull requests in #{repo} right now, trying again #{every(minutes)}"]
 
       _ ->
         []
