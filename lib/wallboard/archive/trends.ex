@@ -31,7 +31,7 @@ defmodule Wallboard.Archive.Trends do
 
   @doc "The cards for the last `days` days, ending today."
   def build(settings, days, now \\ DateTime.utc_now()) do
-    today = local_day(DateTime.to_unix(now))
+    today = local_day(DateTime.to_unix(now), settings[:timezone])
     current = Enum.map((days - 1)..0//-1, &Date.add(today, -&1))
     previous = Enum.map((2 * days - 1)..days//-1, &Date.add(today, -&1))
     since = List.first(previous)
@@ -682,7 +682,7 @@ defmodule Wallboard.Archive.Trends do
         )
 
     hourly
-    |> Enum.group_by(&local_day(&1.h * 3600))
+    |> Enum.group_by(&local_day(&1.h * 3600, settings[:timezone]))
     |> Map.new(fn {day, rows} ->
       {day,
        rows
@@ -757,16 +757,21 @@ defmodule Wallboard.Archive.Trends do
   def change(_, prev) when prev == 0, do: nil
   def change(cur, prev), do: (cur - prev) * 100 / prev
 
-  @doc "The local day a unix time falls on, the day every card counts it under."
-  def local_day(unix) do
-    {{y, m, d}, _} =
-      unix
-      |> DateTime.from_unix!()
-      |> DateTime.to_naive()
-      |> NaiveDateTime.to_erl()
-      |> :calendar.universal_time_to_local_time()
+  @doc "The day a unix time falls on in the `timezone` setting, the day every card counts it under."
+  def local_day(unix, zone) do
+    utc = DateTime.from_unix!(unix)
 
-    Date.new!(y, m, d)
+    case is_binary(zone) && DateTime.shift_zone(utc, zone, Tz.TimeZoneDatabase) do
+      {:ok, local} ->
+        DateTime.to_date(local)
+
+      # A zone name that is not a real one falls back to the machine's own clock.
+      _ ->
+        {date, _} =
+          :calendar.universal_time_to_local_time(NaiveDateTime.to_erl(DateTime.to_naive(utc)))
+
+        Date.from_erl!(date)
+    end
   end
 
   @doc "A number rounded to a whole one, with commas: 1234567.8 is \"1,234,568\"."

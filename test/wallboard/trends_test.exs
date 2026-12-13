@@ -122,6 +122,27 @@ defmodule Wallboard.TrendsTest do
     assert Enum.any?(off.cards, &(&1.group == :github))
   end
 
+  test "a day on Trends ends at midnight in the timezone setting" do
+    start_supervised!({Store, path: ":memory:"})
+
+    # 5:30 PM Eastern on January 15 is 11:30 PM there in Paris; at 9 PM
+    # Eastern it is already January 16 in Paris.
+    at = DateTime.to_unix(~U[2027-01-15 22:30:00Z])
+    now = ~U[2027-01-16 02:00:00Z]
+
+    Store.put_session(%{machine: "m", session_id: "s", ended_at: at}, [
+      %{machine: "m", session_id: "s", request_id: "r", at: at, cost: 2.5, input_tokens: 1}
+    ])
+
+    spend = fn zone ->
+      t = Trends.build(Map.put(settings(), :timezone, zone), 2, now)
+      Enum.find(t.cards, &(&1.key == :spend)).series
+    end
+
+    assert [_, 2.5] = spend.("America/New_York")
+    assert [2.5, _] = spend.("Europe/Paris")
+  end
+
   test "a period that spans old uploads and new streaming counts every session once" do
     start_supervised!({Store, path: ":memory:"})
     now = DateTime.utc_now()
