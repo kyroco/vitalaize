@@ -938,6 +938,12 @@ defmodule Wallboard.SetupTest do
     end
   end
 
+  # One look by the watcher, made now rather than on its timer.
+  defp look(watch) do
+    send(watch, :look)
+    :sys.get_state(watch)
+  end
+
   describe "a running board or collector" do
     test "keeps looking when its working folder is removed under it", %{dir: dir, saved: saved} do
       settings_file(dir)
@@ -1073,6 +1079,42 @@ defmodule Wallboard.SetupTest do
       File.rename!(file <> ".away", file)
       assert_receive {:settings, :reloaded}, 2_000
       assert %{approve_devices: true, rotate_seconds: 8} = Settings.get()
+    end
+
+    test "started with no settings file, takes up one made later and a save after it (issue #190)",
+         %{dir: dir, saved: saved} do
+      Settings.load!()
+
+      watch =
+        start_supervised!({Watch, name: :watch_new_file, every_ms: 3_600_000, listener: self()})
+
+      settings_file(dir)
+      File.write!(saved, Jason.encode!(%{rotate_seconds: 7}))
+      look(watch)
+      assert_received {:settings, :reloaded}
+      refute_received {:settings, :moved}
+      assert %{rotate_seconds: 7, github: %{repo: "acme/api"}} = Settings.get()
+    end
+
+    test "takes up a settings file that would not load once it is fixed (issue #190)",
+         %{dir: dir, saved: saved} do
+      settings_file(dir)
+      Settings.load!()
+
+      watch =
+        start_supervised!({Watch, name: :watch_fixed_file, every_ms: 3_600_000, listener: self()})
+
+      File.write!(Path.join(dir, "settings.exs"), "%{ not elixir")
+      File.write!(saved, Jason.encode!(%{rotate_seconds: 7}))
+      look(watch)
+      assert_received {:settings, :unreadable}
+      assert Settings.get().rotate_seconds == 30
+
+      # Only the settings file changes.
+      settings_file(dir)
+      look(watch)
+      assert_received {:settings, :reloaded}
+      assert Settings.get().rotate_seconds == 7
     end
   end
 
