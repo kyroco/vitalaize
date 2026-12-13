@@ -546,6 +546,8 @@ defmodule Wallboard.Collector.Watcher do
 
     state =
       if room?(state) do
+        state = retitle(state)
+
         state =
           state.seen
           |> Map.keys()
@@ -848,6 +850,27 @@ defmodule Wallboard.Collector.Watcher do
       _ ->
         nil
     end
+  end
+
+  # Codex writes a thread's name to its list, not to the thread's file, so a
+  # name given after the file was opened reaches the open file from here.
+  defp retitle(state) do
+    titles = elem(state.titles, 1)
+
+    Enum.reduce(state.open, state, fn
+      {path, %{filter: %{ctx: %{tool: :codex, subagent: false} = ctx} = filter} = entry}, s ->
+        {events, filter} = Filter.retitle(filter, titles[ctx.session_id])
+
+        %{
+          s
+          | open: Map.put(s.open, path, %{entry | filter: filter}),
+            pending: Enum.reverse(events) ++ s.pending,
+            unsaved?: s.unsaved? or events != []
+        }
+
+      _, s ->
+        s
+    end)
   end
 
   defp copy?(path) do
