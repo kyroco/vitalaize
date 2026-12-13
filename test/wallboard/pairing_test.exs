@@ -266,6 +266,24 @@ defmodule Wallboard.PairingTest do
       assert [%{position: 100}] = Store.collector_events("air")
     end
 
+    test "the collector is told the hub's name from Settings, or its host name when none is set",
+         %{dir: dir} do
+      port = start_hub(dir)
+      {:ok, host} = :inet.gethostname()
+      host = host |> to_string() |> String.replace_suffix(".local", "")
+
+      task = ask(port, dir, "air")
+      assert_receive {:code, "air", %{hub: ^host}}, 5_000
+      assert [%{id: id}] = Door.pending()
+      :ok = Door.refuse(id)
+      assert {:error, :refused} = Task.await(task, 5_000)
+
+      Settings.put(%{archive: %{machine: "Papa's board"}})
+      task = ask(port, dir, "bee")
+      assert_receive {:code, "bee", %{hub: "Papa's board"}}, 5_000
+      Task.shutdown(task, :brutal_kill)
+    end
+
     test "Refuse gives no certificate", %{dir: dir} do
       port = start_hub(dir)
       task = ask(port, dir, "air")
