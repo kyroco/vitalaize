@@ -1403,7 +1403,7 @@ defmodule Wallboard.Settings do
     |> repo_entries()
     |> Enum.map(&repo_entry/1)
     |> Enum.filter(&(&1 && repo_name?(&1.repo)))
-    |> Enum.uniq_by(& &1.repo)
+    |> Enum.uniq_by(&String.downcase(&1.repo))
     |> Enum.with_index()
     |> Enum.map(fn
       {entry, 0} -> merge(shared, entry)
@@ -1463,7 +1463,7 @@ defmodule Wallboard.Settings do
     |> repo_entries()
     |> Enum.map(&repo_entry/1)
     |> Enum.filter(&(&1 && repo_name?(&1.repo)))
-    |> Enum.uniq_by(& &1.repo)
+    |> Enum.uniq_by(&String.downcase(&1.repo))
     |> Enum.with_index()
     |> Enum.map(fn
       {entry, 0} ->
