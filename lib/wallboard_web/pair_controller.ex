@@ -29,7 +29,7 @@ defmodule WallboardWeb.PairController do
         ca: opened.ca_pem,
         link_port: opened.link_port,
         expires_in: opened.expires_in,
-        hub: hub_name()
+        hub: Wallboard.Archive.Collector.machine(Wallboard.Settings.get())
       })
     else
       {:error, reason, conn} -> refuse(conn, reason)
@@ -124,11 +124,6 @@ defmodule WallboardWeb.PairController do
   # Who is asking: the address the connection itself comes from. A header
   # could say anything.
   defp from(conn), do: conn.remote_ip
-
-  defp hub_name do
-    {:ok, host} = :inet.gethostname()
-    host |> to_string() |> String.replace_suffix(".local", "")
-  end
 
   defp refuse(conn, reason) do
     {status, word} =
