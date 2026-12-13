@@ -21,6 +21,8 @@ defmodule Wallboard.GitHubCollectorRoundTest do
     #!/bin/sh
     echo "$2" >> "$WALLBOARD_TEST_GH/asked"
     case "$2" in
+      repos/acme/gone*)
+        echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
       *"/actions/runs/1/jobs?filter=all"*"page=2"*)
         if [ -f "$WALLBOARD_TEST_GH/page_2_down" ]; then echo "gh: Server Error (HTTP 500)" >&2; exit 1
         elif [ -f "$WALLBOARD_TEST_GH/jobs_2.json" ]; then cat "$WALLBOARD_TEST_GH/jobs_2.json"
@@ -336,6 +338,21 @@ defmodule Wallboard.GitHubCollectorRoundTest do
     File.rm!(Path.join(dir, "pulls_down"))
     assert {:ok, _, _} = GitHubCollector.round(settings, ~U[2026-09-30 18:15:00Z])
     assert Trends.shipped_loading(settings) == nil
+  end
+
+  test "a repository that cannot be read stops GitHub saying Loading once the others are in",
+       %{settings: settings} do
+    settings = put_in(settings.github, %{repos: ["acme/shop", "acme/gone"]})
+
+    # Nothing read yet: every repository may still come in.
+    assert Trends.github_loading(settings) == "Loading…"
+
+    ExUnit.CaptureLog.capture_log(fn ->
+      assert {:ok, _, _} = GitHubCollector.round(settings, ~U[2026-09-30 18:00:00Z])
+    end)
+
+    assert Trends.github_loading(settings) ==
+             "Can't read acme/gone: it is not on GitHub, or the GitHub sign-in is not allowed to read it"
   end
 
   # 100 closed pull requests numbered from `first`, all changed at `at`.
