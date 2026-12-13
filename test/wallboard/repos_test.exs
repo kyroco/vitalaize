@@ -61,6 +61,13 @@ defmodule Wallboard.ReposTest do
       assert api.deploy_workflows == ["deploy-staging.yml", "deploy-production.yml"]
     end
 
+    test "two spellings of one repo name keep the repo once" do
+      settings =
+        Settings.merge(Settings.defaults(), %{github: %{repos: ["Acme/Api", "acme/api"]}})
+
+      assert [%{repo: "Acme/Api"}] = Settings.github_repos(settings)
+    end
+
     test "the first repo's workflow files are not lent to the others" do
       {_file, settings} = load("several_repos.exs")
       [_api, mobile, web] = Settings.github_repos(settings)
