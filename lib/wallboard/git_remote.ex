@@ -6,13 +6,20 @@ defmodule Wallboard.GitRemote do
   checkout, which this follows; its HEAD is its own.
   """
 
-  @doc ~s(The folder's origin on GitHub as "owner/name", or nil.)
-  def github_repo(nil), do: nil
+  @doc """
+  The folder's origin on GitHub as "owner/name", or nil. An SSH remote
+  whose host is an alias, such as `git@github-work:acme/api.git`, counts
+  when the `HostName` of that alias in `~/.ssh/config` is github.com.
+  """
+  def github_repo(folder, home \\ System.user_home())
 
-  def github_repo(folder) do
+  def github_repo(nil, _home), do: nil
+
+  def github_repo(folder, home) do
     with {:ok, _own, common} <- git_dirs(Path.expand(folder)),
-         {:ok, text} <- File.read(Path.join(common, "config")) do
-      text |> origin_url() |> parse()
+         {:ok, text} <- File.read(Path.join(common, "config")),
+         url when is_binary(url) <- origin_url(text) do
+      parse(url) || url |> through_alias(home) |> parse()
     else
       _ -> nil
     end
@@ -40,6 +47,48 @@ defmodule Wallboard.GitRemote do
   def parse(url) do
     case Regex.run(~r{github\.com[:/]([\w.-]+)/([\w.-]+?)(?:\.git)?/?$}, String.trim(url)) do
       [_, owner, name] -> owner <> "/" <> name
+      _ -> nil
+    end
+  end
+
+  # An SSH remote's host swapped for the HostName its alias names in the
+  # SSH config, so only an alias that leads to github.com is read as GitHub.
+  defp through_alias(_url, nil), do: nil
+
+  defp through_alias(url, home) do
+    url = String.trim(url)
+
+    with [_, host, path] <-
+           Regex.run(~r{^ssh://(?:[^@/]+@)?([^:/]+)(?::\d+)?/(.+)$}, url) ||
+             Regex.run(~r{^(?:[^@/:]+@)?([^:/]+):(?!//)(.+)$}, url),
+         {:ok, text} <- File.read(Path.join([home, ".ssh", "config"])),
+         real when is_binary(real) <- host_name(text, host) do
+      real <> ":" <> path
+    else
+      _ -> nil
+    end
+  end
+
+  # The first HostName given under a Host line that names this alias.
+  defp host_name(text, alias) do
+    text
+    |> String.split(~r/\R/)
+    |> Enum.reduce_while(false, fn line, inside? ->
+      case line |> String.trim() |> String.split(~r/[\s=]+/, parts: 2) do
+        [key, value] ->
+          case String.downcase(key) do
+            "host" -> {:cont, alias in String.split(value)}
+            "match" -> {:cont, false}
+            "hostname" when inside? -> {:halt, String.trim(value)}
+            _ -> {:cont, inside?}
+          end
+
+        _ ->
+          {:cont, inside?}
+      end
+    end)
+    |> case do
+      name when is_binary(name) -> name
       _ -> nil
     end
   end
