@@ -920,6 +920,45 @@ defmodule Wallboard.ReposTest do
       assert GitRemote.github_repo(nil) == nil
     end
 
+    test "reads a remote through an SSH host alias that leads to github.com" do
+      dir = Wallboard.Fixtures.tmp_path("wallboard-alias")
+      on_exit(fn -> File.rm_rf!(dir) end)
+      home = Path.join(dir, "home")
+      File.mkdir_p!(Path.join(home, ".ssh"))
+
+      File.write!(Path.join([home, ".ssh", "config"]), """
+      Host *
+        ServerAliveInterval 60
+
+      Host github-work work-gh
+        HostName github.com
+        IdentityFile ~/.ssh/work
+
+      Host gitlab-home
+        HostName gitlab.com
+      """)
+
+      repo = fn url ->
+        folder = Path.join(dir, Integer.to_string(:erlang.unique_integer([:positive])))
+        File.mkdir_p!(Path.join(folder, ".git"))
+
+        File.write!(
+          Path.join([folder, ".git", "config"]),
+          "[remote \"origin\"]\n\turl = #{url}\n"
+        )
+
+        GitRemote.github_repo(folder, home)
+      end
+
+      assert repo.("git@github-work:acme/api.git") == "acme/api"
+      assert repo.("work-gh:acme/api") == "acme/api"
+      assert repo.("ssh://git@github-work/acme/api.git") == "acme/api"
+      assert repo.("git@github.com:acme/shop.git") == "acme/shop"
+      assert repo.("https://github.com/acme/shop") == "acme/shop"
+      assert repo.("git@gitlab-home:acme/api.git") == nil
+      assert repo.("git@unknown-host:acme/api.git") == nil
+    end
+
     test "reads the branch a folder is on, in a checkout and in a worktree, and none when detached" do
       dir = Wallboard.Fixtures.tmp_path("wallboard-branch")
       on_exit(fn -> File.rm_rf!(dir) end)
