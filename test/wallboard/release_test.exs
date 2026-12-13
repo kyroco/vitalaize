@@ -73,6 +73,9 @@ defmodule Wallboard.ReleaseTest do
   test "a settings file's updates value always becomes on or off, so the settings page can read it" do
     for {file, check} <- [
           {false, false},
+          {true, true},
+          {[check: false], false},
+          {[check: true], true},
           {"off", false},
           {nil, true},
           {%{}, true},

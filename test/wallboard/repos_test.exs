@@ -61,6 +61,13 @@ defmodule Wallboard.ReposTest do
       assert api.deploy_workflows == ["deploy-staging.yml", "deploy-production.yml"]
     end
 
+    test "two spellings of one repo name keep the repo once" do
+      settings =
+        Settings.merge(Settings.defaults(), %{github: %{repos: ["Acme/Api", "acme/api"]}})
+
+      assert [%{repo: "Acme/Api"}] = Settings.github_repos(settings)
+    end
+
     test "the first repo's workflow files are not lent to the others" do
       {_file, settings} = load("several_repos.exs")
       [_api, mobile, web] = Settings.github_repos(settings)
@@ -759,6 +766,31 @@ defmodule Wallboard.ReposTest do
       assert names(GitHub.totals(red).red) == ~w(boosters)
     end
 
+    test "main is red when its newest push run timed out or failed to start, gate or no gate" do
+      state = fn conclusion ->
+        repos =
+          two_repos([
+            {"acme/rockets",
+             [
+               run(1, "gate.yml", sha: "new", ago_min: 10, conclusion: conclusion),
+               run(2, "gate.yml", sha: "old", ago_min: 60)
+             ]},
+            {"acme/boosters",
+             [
+               run(3, "ci.yml", sha: "new", ago_min: 10, conclusion: conclusion),
+               run(4, "ci.yml", sha: "old", ago_min: 60)
+             ]}
+          ])
+
+        t = GitHub.totals(repos)
+        {names(t.green), names(t.red)}
+      end
+
+      assert state.("timed_out") == {[], ~w(rockets boosters)}
+      assert state.("startup_failure") == {[], ~w(rockets boosters)}
+      assert state.("success") == {~w(rockets boosters), []}
+    end
+
     test "the status line never says a repo with no gate is waiting for a gate run" do
       note = fn runs -> runs |> two_repos() |> WallboardWeb.BoardLive.main_unknown_note() end
 
@@ -886,6 +918,45 @@ defmodule Wallboard.ReposTest do
 
       assert GitRemote.github_repo(Path.join(dir, "nowhere")) == nil
       assert GitRemote.github_repo(nil) == nil
+    end
+
+    test "reads a remote through an SSH host alias that leads to github.com" do
+      dir = Wallboard.Fixtures.tmp_path("wallboard-alias")
+      on_exit(fn -> File.rm_rf!(dir) end)
+      home = Path.join(dir, "home")
+      File.mkdir_p!(Path.join(home, ".ssh"))
+
+      File.write!(Path.join([home, ".ssh", "config"]), """
+      Host *
+        ServerAliveInterval 60
+
+      Host github-work work-gh
+        HostName github.com
+        IdentityFile ~/.ssh/work
+
+      Host gitlab-home
+        HostName gitlab.com
+      """)
+
+      repo = fn url ->
+        folder = Path.join(dir, Integer.to_string(:erlang.unique_integer([:positive])))
+        File.mkdir_p!(Path.join(folder, ".git"))
+
+        File.write!(
+          Path.join([folder, ".git", "config"]),
+          "[remote \"origin\"]\n\turl = #{url}\n"
+        )
+
+        GitRemote.github_repo(folder, home)
+      end
+
+      assert repo.("git@github-work:acme/api.git") == "acme/api"
+      assert repo.("work-gh:acme/api") == "acme/api"
+      assert repo.("ssh://git@github-work/acme/api.git") == "acme/api"
+      assert repo.("git@github.com:acme/shop.git") == "acme/shop"
+      assert repo.("https://github.com/acme/shop") == "acme/shop"
+      assert repo.("git@gitlab-home:acme/api.git") == nil
+      assert repo.("git@unknown-host:acme/api.git") == nil
     end
 
     test "reads the branch a folder is on, in a checkout and in a worktree, and none when detached" do

@@ -39,6 +39,8 @@ defmodule Wallboard.Sources.Codex do
 
   alias Wallboard.Archive.CodexTranscript
 
+  require Logger
+
   @stale_turn_seconds 15 * 60
   @hook_folder "vitalaize"
   # A session's last hook call is kept this long, then removed.
@@ -180,17 +182,32 @@ defmodule Wallboard.Sources.Codex do
     for dir <- settings.codex.dirs, File.dir?(dir) do
       path = Path.join([dir, @hook_folder, "hook.sh"])
 
-      if File.read(path) != {:ok, script} do
-        File.mkdir_p!(Path.dirname(path))
-        File.write!(path, script)
-        File.chmod!(path, 0o755)
-      end
+      if File.read(path) != {:ok, script}, do: write_hook(path, script)
     end
 
     :ok
   rescue
     _ -> :error
   end
+
+  # Written beside and renamed, so Codex never runs a half-written script. The
+  # name starts with .hook. so `marks/3` clears one a crash left behind.
+  defp write_hook(path, script) do
+    tmp = tmp_name(path)
+    File.mkdir_p!(Path.dirname(path))
+    File.write!(tmp, script)
+    File.chmod!(tmp, 0o755)
+    File.rename!(tmp, path)
+  rescue
+    e in File.Error ->
+      File.rm(tmp_name(path))
+
+      Logger.error(
+        "Codex: the hook #{path} could not be written (#{:file.format_error(e.reason)})"
+      )
+  end
+
+  defp tmp_name(path), do: Path.join(Path.dirname(path), ".hook.sh.new")
 
   @doc """
   The latest hook calls for each session, as a list by session id: the JSON
@@ -564,9 +581,14 @@ defmodule Wallboard.Sources.Codex do
   end
 
   # The tokens of every reply. A file in the older shape has no reply
-  # records, only one total for the whole chat, so that total stands in.
+  # records, only one total for the whole chat, so that total stands in,
+  # and a copied chat carried on keeps it under its new replies.
   defp tokens([], tallies), do: Enum.sum(Enum.map(tallies, &(&1[:total_tokens] || 0)))
-  defp tokens(reqs, _), do: Enum.sum(Enum.map(reqs, &(&1.input + &1.cache_read + &1.output)))
+
+  defp tokens(reqs, tallies),
+    do:
+      Enum.sum(Enum.map(tallies, &(&1[:copied_tokens] || 0))) +
+        Enum.sum(Enum.map(reqs, &(&1.input + &1.cache_read + &1.output)))
 
   @imports "external_agent_session_imports.json"
   # A copy's file is written within a second of the time Codex notes for

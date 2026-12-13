@@ -30,14 +30,15 @@ defmodule Wallboard.BudgetTest do
   defp settings(budget, alerts \\ %{}),
     do: Settings.merge(Settings.defaults(), %{budget: budget, alerts: alerts})
 
-  # Noon on a local day, as a DateTime: the board counts days in local time.
+  # Noon on a day in the default `timezone` setting, as a DateTime.
   defp noon(%Date{} = day) do
-    {:ok, naive} = NaiveDateTime.new(day, ~T[12:00:00])
-    [utc | _] = :calendar.local_time_to_universal_time_dst(NaiveDateTime.to_erl(naive))
-    utc |> NaiveDateTime.from_erl!() |> DateTime.from_naive!("Etc/UTC")
+    day
+    |> DateTime.new!(~T[12:00:00], Settings.defaults().timezone, Tz.TimeZoneDatabase)
+    |> DateTime.shift_zone!("Etc/UTC")
   end
 
-  defp today, do: Wallboard.Archive.Trends.local_day(System.os_time(:second))
+  defp today,
+    do: Wallboard.Archive.Trends.local_day(System.os_time(:second), Settings.defaults().timezone)
 
   defp put(id, tool, %DateTime{} = at, cost, tokens) do
     unix = DateTime.to_unix(at)
@@ -95,6 +96,21 @@ defmodule Wallboard.BudgetTest do
              "VitalAIze: Claude spend today passed your $150 limit ($162.40 so far)."
 
     assert Budget.over(settings(%{claude_dollars: 200}), noon(today())) == []
+  end
+
+  test "a day ends at midnight in the timezone setting, not in the machine's own zone" do
+    # 5:30 PM and 9 PM Eastern on January 15, which in Paris are 11:30 PM
+    # that day and 3 AM the next.
+    spent = ~U[2027-01-15 22:30:00Z]
+    now = ~U[2027-01-16 02:00:00Z]
+    put("a", "claude", spent, 162.4, 1)
+
+    in_zone = fn zone ->
+      Settings.merge(Settings.defaults(), %{budget: %{claude_dollars: 150}, timezone: zone})
+    end
+
+    assert [%{since: ~D[2027-01-15]}] = Budget.over(in_zone.("America/New_York"), now)
+    assert Budget.over(in_zone.("Europe/Paris"), now) == []
   end
 
   test "what was spent shows to the cent, never as the limit it passed" do
