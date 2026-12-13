@@ -74,7 +74,7 @@ defmodule Wallboard.Sources.Budget do
 
   @doc "The limits passed in their current period, without alerting."
   def over(settings, now) do
-    today = Trends.local_day(DateTime.to_unix(now))
+    today = Trends.local_day(DateTime.to_unix(now), settings[:timezone])
     budget = Map.get(settings, :budget, %{})
 
     set =
