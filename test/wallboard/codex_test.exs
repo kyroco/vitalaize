@@ -473,6 +473,43 @@ defmodule Wallboard.CodexTest do
       Codex.poll(put_in(settings.codex.dirs, [missing]), nil, nil, now)
       refute File.exists?(missing)
     end
+
+    test "the hook is put in place whole, and says so when it cannot be written (issue #189)" do
+      dir = Wallboard.Fixtures.tmp_path("codex-hook-swap")
+      folder = Path.join(dir, "vitalaize")
+      hook = Path.join(folder, "hook.sh")
+      File.mkdir_p!(folder)
+
+      on_exit(fn ->
+        File.chmod(folder, 0o700)
+        File.rm_rf!(dir)
+      end)
+
+      settings = %{codex: %{dirs: [dir]}}
+
+      # A second name for the old file sees any write made into it in place,
+      # so it keeps the old text only when the new hook is written beside
+      # and renamed over it.
+      File.write!(hook, "old hook")
+      old = Path.join(dir, "old-hook")
+      File.ln!(hook, old)
+      Codex.install_hook(settings)
+      assert File.read!(hook) == Codex.hook_script()
+      assert File.read!(old) == "old hook"
+      assert File.ls!(folder) == ["hook.sh"]
+      assert Bitwise.band(File.stat!(hook).mode, 0o777) == 0o755
+
+      # A folder the board may not write to.
+      File.write!(hook, "old hook")
+      File.chmod!(folder, 0o500)
+
+      log = ExUnit.CaptureLog.capture_log(fn -> Codex.install_hook(settings) end)
+      assert [line] = log |> String.split("\n", trim: true) |> Enum.filter(&(&1 =~ "[error]"))
+      assert line =~ hook
+      assert line =~ "could not be written"
+      refute log =~ "old hook"
+      refute log =~ String.slice(Codex.hook_script(), 0, 40)
+    end
   end
 
   test "the thread id comes from a session file's name" do
