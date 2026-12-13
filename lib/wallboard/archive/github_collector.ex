@@ -111,8 +111,13 @@ defmodule Wallboard.Archive.GitHubCollector do
       repos
       |> Enum.map(fn repo ->
         case round(repo, jobs_each, settings, now) do
-          {:error, why} -> {:error, "#{repo}: #{why}"}
-          done -> done
+          {:error, why} ->
+            put_runs_error(repo, if(why =~ ~r/HTTP 40[34]\b/, do: "forbidden", else: "failed"))
+            {:error, "#{repo}: #{why}"}
+
+          done ->
+            put_runs_error(repo, "")
+            done
         end
       end)
       |> Enum.split_with(&match?({:ok, _, _}, &1))
@@ -161,6 +166,18 @@ defmodule Wallboard.Archive.GitHubCollector do
     end
   rescue
     e -> {:error, Exception.message(e)}
+  end
+
+  @doc """
+  The meta key holding why a repository's last read of its runs failed:
+  "forbidden" when GitHub answered 403 or 404 (a wrong name, or no access),
+  "failed" for anything else, empty after a good read.
+  """
+  def runs_error_key(repo), do: "github_runs_error:" <> repo
+
+  defp put_runs_error(repo, error) do
+    if (Store.get_meta(runs_error_key(repo)) || "") != error,
+      do: Store.put_meta(runs_error_key(repo), error)
   end
 
   @doc """
