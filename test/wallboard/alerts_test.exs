@@ -31,6 +31,9 @@ defmodule Wallboard.AlertsTest do
     "http://127.0.0.1:#{port}"
   end
 
+  @mac {:unix, :darwin}
+  @linux {:unix, :linux}
+
   defp alerts(over), do: Settings.merge(Settings.defaults(), %{alerts: over})
 
   describe "which channels are on" do
@@ -48,7 +51,14 @@ defmodule Wallboard.AlertsTest do
           pushover_token: "a123"
         })
 
-      assert Alerts.channels(settings) == [:messages, :slack, :ntfy, :pushover]
+      assert Alerts.channels(settings, @mac) == [:messages, :slack, :ntfy, :pushover]
+    end
+
+    test "Messages is on only on a Mac, so on Linux nothing runs osascript" do
+      phone = alerts(%{phone: "+15550100"})
+
+      assert Alerts.channels(phone, @mac) == [:messages]
+      assert Alerts.channels(phone, @linux) == []
     end
 
     test "Pushover needs both its user key and its app token" do
@@ -58,6 +68,27 @@ defmodule Wallboard.AlertsTest do
 
     test "a blank value counts as not set" do
       assert Alerts.channels(alerts(%{slack_webhook: "  ", ntfy_topic: ""})) == []
+    end
+  end
+
+  describe "what the board says at start" do
+    test "on Linux a phone number gets a plain word that Messages needs a Mac" do
+      phone = alerts(%{phone: "+15550100"})
+
+      assert Alerts.start_lines(phone, @linux) == [
+               "Messages alerts need a Mac, so the phone number in settings sends nothing here.",
+               "Alerts are off (no phone, Slack, ntfy or Pushover in settings)."
+             ]
+
+      lines = Alerts.start_lines(alerts(%{phone: "+15550100", ntfy_topic: "t"}), @linux)
+      assert "Alerts go by ntfy." in lines
+      refute Enum.any?(lines, &(&1 =~ "Messages."))
+    end
+
+    test "on a Mac a phone number means alerts go by Messages" do
+      assert Alerts.start_lines(alerts(%{phone: "+15550100"}), @mac) == [
+               "Alerts go by Messages."
+             ]
     end
   end
 
