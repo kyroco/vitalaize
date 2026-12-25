@@ -1,0 +1,40 @@
+# Landfall's checks for Vitalaize: the same steps CI's test job runs
+# (.github/workflows/ci.yml), plus its Sobelow scan. Landfall reads this file
+# from the shared branch and runs each command with sh at the top of the
+# agent's folder.
+#
+# Each command fetches the Elixir packages first, since a new folder has none
+# and both the formatter and the tests need them.
+#
+# Left out: CI's package audit (mix hex.audit). Its answer comes from a list
+# of security holes on the internet, not from the files, so a pass Landfall
+# kept would never be checked again.
+#
+# Cloud agents run as root, and root can read a file whatever its rights, so
+# 11 tests that make a file unreadable would fail. As root the tests run
+# with those two powers dropped (setpriv), as a normal user would.
+
+[checks]
+format = "mix deps.get >/dev/null && mix format --check-formatted"
+compile = "export MIX_ENV=test && mix deps.get >/dev/null && mix compile --warnings-as-errors --force"
+sobelow = "export MIX_ENV=test && mix deps.get >/dev/null && mix sobelow --no-config --private --exit medium --threshold medium --no-skip --ignore Config.HTTPS"
+
+# The tests, one check per group of test files that share the first word of
+# their name (link, link_parts and link_session are "link"), so a change to
+# test files alone reruns only their group.
+[checks_from]
+list = "ls test/wallboard/*_test.exs | sed 's|.*/||; s|_.*||' | sort -u | sed 's|^|test-|'"
+run = "export MIX_ENV=test && mix deps.get >/dev/null && g=${1#test-} && r= && if [ \"$(id -u)\" = 0 ]; then r='setpriv --bounding-set=-dac_override,-dac_read_search --'; fi && $r mix test --warnings-as-errors test/wallboard/${g}_*test.exs"
+
+# What Landfall runs by itself after each landing: every test file and the
+# same checks. One runner, so two test runs never meet on one machine.
+[after_landing]
+list = "git ls-files 'test/*_test.exs'"
+run = "export MIX_ENV=test && mix deps.get >/dev/null && mix test --warnings-as-errors \"$@\""
+runners = 1
+together = 60
+
+[after_landing.checks]
+format = "mix deps.get >/dev/null && mix format --check-formatted"
+compile = "export MIX_ENV=test && mix deps.get >/dev/null && mix compile --warnings-as-errors --force"
+sobelow = "export MIX_ENV=test && mix deps.get >/dev/null && mix sobelow --no-config --private --exit medium --threshold medium --no-skip --ignore Config.HTTPS"

@@ -80,6 +80,9 @@ defmodule Wallboard.Archive.CodexTranscript do
       turn_started_at: nil,
       legacy: false,
       total_tokens: nil,
+      # The chat's total when its first reply record came: a copied chat's
+      # tokens, which its new replies add to once someone carries it on.
+      copied_tokens: nil,
       # The stamp of the last line, and for a copied-in chat the stamp of
       # its last copied turn line and that turn's own time.
       stamped_at: nil,
@@ -288,7 +291,8 @@ defmodule Wallboard.Archive.CodexTranscript do
       t
       | requests: Map.put(t.requests, id, req),
         last_request: id,
-        peak_context: max(t.peak_context, input)
+        peak_context: max(t.peak_context, input),
+        copied_tokens: if(t.requests == %{}, do: t.total_tokens, else: t.copied_tokens)
     }
   end
 

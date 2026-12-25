@@ -597,7 +597,7 @@ defmodule Wallboard.Sources.GitHub do
     {rows, more} = lanes(all, gh.lanes, now)
 
     %{
-      main: main_state(all, completed, gate, gh.branch),
+      main: all |> main_state(completed, gate, gh.branch) |> main_failed(),
       # Whether main's state is the gate workflow's or, with none, what the
       # latest runs on main say.
       main_from: if(gate, do: :gate, else: :runs),
@@ -733,10 +733,14 @@ defmodule Wallboard.Sources.GitHub do
 
   defp gate_workflow(_gh, _workflows), do: nil
 
+  # A run that timed out or never started did not pass, so it says main
+  # is broken just as a failed one does.
+  @main_failed ["failure", "timed_out", "startup_failure"]
+
   # The run that says how main is: the latest finished gate run.
   defp main_state(_all, completed, gate, branch) when is_binary(gate) do
     Enum.find(completed, fn r ->
-      r.workflow == gate and r.conclusion in ["success", "failure"] and
+      r.workflow == gate and r.conclusion in ["success" | @main_failed] and
         (r.event == "merge_group" or (r.event == "push" and r.branch == branch))
     end)
   end
@@ -755,7 +759,7 @@ defmodule Wallboard.Sources.GitHub do
       all
       |> Enum.filter(fn r ->
         r.event == "push" and r.branch == branch and is_binary(r.sha) and
-          r.status == :completed and r.conclusion in ["success", "failure"]
+          r.status == :completed and r.conclusion in ["success" | @main_failed]
       end)
       |> Enum.sort_by(&unix(&1[:created_at] || &1.started_at), :desc)
       |> Enum.uniq_by(&(&1.workflow || &1.name))
@@ -763,9 +767,15 @@ defmodule Wallboard.Sources.GitHub do
     Enum.find(
       latest,
       Enum.max_by(latest, &unix(&1.updated_at), fn -> nil end),
-      &(&1.conclusion == "failure")
+      &(&1.conclusion in @main_failed)
     )
   end
+
+  # Main shows one word, so every way a run can break it reads as failed.
+  defp main_failed(%{conclusion: c} = run) when c in @main_failed,
+    do: %{run | conclusion: "failure"}
+
+  defp main_failed(run), do: run
 
   defp deploy_state(all, file) do
     runs =

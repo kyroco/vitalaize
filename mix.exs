@@ -44,6 +44,8 @@ defmodule Wallboard.MixProject do
       {:grpc, "~> 1.0"},
       # The HTTP/2 client the collector's side of grpc runs on.
       {:mint, "~> 1.9"},
+      # The time zones, so days end at midnight in the `timezone` setting.
+      {:tz, "~> 0.28"},
       # Security scanner for Phoenix code. CI runs it; run it yourself with
       # `mix sobelow`.
       {:sobelow, "~> 0.16", only: [:dev, :test], runtime: false},

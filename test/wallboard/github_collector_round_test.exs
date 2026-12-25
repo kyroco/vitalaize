@@ -21,6 +21,8 @@ defmodule Wallboard.GitHubCollectorRoundTest do
     #!/bin/sh
     echo "$2" >> "$WALLBOARD_TEST_GH/asked"
     case "$2" in
+      repos/acme/gone*)
+        echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
       *"/actions/runs/1/jobs?filter=all"*"page=2"*)
         if [ -f "$WALLBOARD_TEST_GH/page_2_down" ]; then echo "gh: Server Error (HTTP 500)" >&2; exit 1
         elif [ -f "$WALLBOARD_TEST_GH/jobs_2.json" ]; then cat "$WALLBOARD_TEST_GH/jobs_2.json"
@@ -30,6 +32,10 @@ defmodule Wallboard.GitHubCollectorRoundTest do
         echo '{"jobs": [#{job.(11, 1)}, #{job.(12, 2)}]}' ;;
       *"/actions/runs/1/jobs"*)
         echo '{"jobs": [#{job.(12, 2)}]}' ;;
+      repos/acme/shop/actions/runs/5)
+        echo '{"id": 5, "run_attempt": 1, "status": "completed", "conclusion": "success", "head_branch": "trunk", "created_at": "2026-10-01T20:00:00Z"}' ;;
+      *"/actions/runs/5/jobs"*)
+        echo '{"jobs": [{"id": 51, "run_id": 5, "run_attempt": 1, "labels": ["ubuntu-latest"], "started_at": "2026-10-05T13:00:00Z", "completed_at": "2026-10-05T13:04:00Z"}]}' ;;
       *"/pulls?"*)
         if [ -f "$WALLBOARD_TEST_GH/pulls_down" ]; then echo "gh: Server Error (HTTP 500)" >&2; exit 1; fi
         if [ -f "$WALLBOARD_TEST_GH/pulls_forbidden" ]; then
@@ -139,6 +145,36 @@ defmodule Wallboard.GitHubCollectorRoundTest do
     # The round after that reads yesterday and today again, not the weekend.
     assert {:ok, _, _} = GitHubCollector.round(settings, DateTime.add(monday, 300))
     assert days_read(dir) == ["2026-10-04", "2026-10-05"]
+  end
+
+  test "a run created days before it finishes is saved as finished with its jobs",
+       %{dir: dir, settings: settings} do
+    # A deploy created Thursday 4:00 PM Eastern waited for approval until
+    # Monday, long after the rounds stopped reading Thursday.
+    settings = put_in(settings.archive.backfill_days, 14)
+    Store.put_meta("github_backfill:acme/shop", "2026-09-20")
+    monday = ~U[2026-10-05 13:00:00Z]
+    Store.put_meta("github_runs_through:acme/shop", Integer.to_string(DateTime.to_unix(monday)))
+
+    :ok =
+      Store.put_runs([
+        %{
+          repo: "acme/shop",
+          run_id: 5,
+          attempt: 1,
+          status: "waiting",
+          branch: "trunk",
+          created_at: DateTime.to_unix(~U[2026-10-01 20:00:00Z])
+        }
+      ])
+
+    assert {:ok, _, _} = GitHubCollector.round(settings, DateTime.add(monday, 300))
+    assert days_read(dir) == ["2026-10-04", "2026-10-05"]
+
+    assert [%{status: "completed", conclusion: "success", jobs_saved: 1}] =
+             Store.query("SELECT * FROM gh_runs WHERE run_id = 5", [])
+
+    assert [%{job_id: 51}] = Store.query("SELECT * FROM gh_jobs WHERE run_id = 5", [])
   end
 
   test "a last round in the first hour of a day reads the day before it too",
@@ -302,6 +338,21 @@ defmodule Wallboard.GitHubCollectorRoundTest do
     File.rm!(Path.join(dir, "pulls_down"))
     assert {:ok, _, _} = GitHubCollector.round(settings, ~U[2026-09-30 18:15:00Z])
     assert Trends.shipped_loading(settings) == nil
+  end
+
+  test "a repository that cannot be read stops GitHub saying Loading once the others are in",
+       %{settings: settings} do
+    settings = put_in(settings.github, %{repos: ["acme/shop", "acme/gone"]})
+
+    # Nothing read yet: every repository may still come in.
+    assert Trends.github_loading(settings) == "Loading…"
+
+    ExUnit.CaptureLog.capture_log(fn ->
+      assert {:ok, _, _} = GitHubCollector.round(settings, ~U[2026-09-30 18:00:00Z])
+    end)
+
+    assert Trends.github_loading(settings) ==
+             "Can't read acme/gone: it is not on GitHub, or the GitHub sign-in is not allowed to read it"
   end
 
   # 100 closed pull requests numbered from `first`, all changed at `at`.

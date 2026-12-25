@@ -111,8 +111,13 @@ defmodule Wallboard.Archive.GitHubCollector do
       repos
       |> Enum.map(fn repo ->
         case round(repo, jobs_each, settings, now) do
-          {:error, why} -> {:error, "#{repo}: #{why}"}
-          done -> done
+          {:error, why} ->
+            put_runs_error(repo, if(why =~ ~r/HTTP 40[34]\b/, do: "forbidden", else: "failed"))
+            {:error, "#{repo}: #{why}"}
+
+          done ->
+            put_runs_error(repo, "")
+            done
         end
       end)
       |> Enum.split_with(&match?({:ok, _, _}, &1))
@@ -135,7 +140,10 @@ defmodule Wallboard.Archive.GitHubCollector do
     key = "github_backfill:" <> repo
     runs_through_key = "github_runs_through:" <> repo
 
-    with {:ok, runs, failed} <- fetch_days(repo, run_days(key, runs_through_key, today, a, now)) do
+    days = run_days(key, runs_through_key, today, a, now)
+
+    with {:ok, runs, failed} <- fetch_days(repo, days) do
+      runs = runs ++ older_unfinished(repo, hd(days))
       :ok = Store.put_runs(runs)
       if !Store.get_meta(key), do: Store.put_meta(key, Date.to_iso8601(today))
       Store.put_meta(runs_through_key, Integer.to_string(runs_through(failed, now)))
@@ -158,6 +166,18 @@ defmodule Wallboard.Archive.GitHubCollector do
     end
   rescue
     e -> {:error, Exception.message(e)}
+  end
+
+  @doc """
+  The meta key holding why a repository's last read of its runs failed:
+  "forbidden" when GitHub answered 403 or 404 (a wrong name, or no access),
+  "failed" for anything else, empty after a good read.
+  """
+  def runs_error_key(repo), do: "github_runs_error:" <> repo
+
+  defp put_runs_error(repo, error) do
+    if (Store.get_meta(runs_error_key(repo)) || "") != error,
+      do: Store.put_meta(runs_error_key(repo), error)
   end
 
   @doc """
@@ -265,6 +285,18 @@ defmodule Wallboard.Archive.GitHubCollector do
     |> DateTime.new!(~T[00:00:00])
     |> DateTime.to_unix()
     |> min(DateTime.to_unix(now))
+  end
+
+  # A run created before the days this round reads, still not finished when
+  # it was saved, is read again on its own until it finishes, since its day
+  # is never read again. One that cannot be read waits for the next round.
+  defp older_unfinished(repo, first_day) do
+    before = first_day |> DateTime.new!(~T[00:00:00]) |> DateTime.to_unix()
+
+    for run_id <- Store.unfinished_runs(repo, before),
+        {:ok, json} <- [api("repos/#{repo}/actions/runs/#{run_id}")],
+        {:ok, run} <- [parse_run(json, repo)],
+        do: run
   end
 
   # Each day on its own, so one day that fails does not lose the others.
@@ -400,6 +432,14 @@ defmodule Wallboard.Archive.GitHubCollector do
 
       _ ->
         {:error, "GitHub returned runs in an unexpected shape"}
+    end
+  end
+
+  @doc "One run from a REST reply."
+  def parse_run(text, repo) do
+    case Jason.decode(text) do
+      {:ok, %{"id" => id} = r} when is_integer(id) -> {:ok, run(r, repo)}
+      _ -> {:error, "GitHub returned a run in an unexpected shape"}
     end
   end
 

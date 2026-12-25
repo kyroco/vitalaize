@@ -220,13 +220,7 @@ defmodule Wallboard.Application do
         Logger.info("Other devices need approval: each shows a code to approve in the mailbox."),
       else: Logger.info("Anyone on this network can open the board.")
 
-    case Wallboard.Alerts.channels(settings) do
-      [] ->
-        Logger.info("Alerts are off (no phone, Slack, ntfy or Pushover in settings).")
-
-      channels ->
-        Logger.info("Alerts go by #{Enum.map_join(channels, ", ", &Wallboard.Alerts.name/1)}.")
-    end
+    for line <- Wallboard.Alerts.start_lines(settings), do: Logger.info(line)
   end
 
   # A planned stop: connected collectors are told the hub will be back, so

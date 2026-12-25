@@ -137,6 +137,17 @@ defmodule Wallboard.CollectorWatcherTest do
     for %Proto.Event{items: [%Proto.Item{body: {:ended, _}}]} = e <- events, do: e.session_id
   end
 
+  # The name the hub's card shows for the Codex session, from these events.
+  defp card(events) do
+    events
+    |> Enum.filter(&(&1.session_id == @codex_id))
+    |> Enum.reduce(
+      Wallboard.Link.Session.new("mac", @codex_id),
+      &Wallboard.Link.Session.apply(&2, &1)
+    )
+    |> Wallboard.Link.Session.name()
+  end
+
   defp from_files(events), do: Enum.filter(events, &(&1.file != ""))
 
   defp mark(c, body) do
@@ -710,6 +721,35 @@ defmodule Wallboard.CollectorWatcherTest do
 
       mark(c, %{"hook_event_name" => "PermissionRequest", "tool_name" => "shell"})
       assert statuses(look(w)) == [{@codex_id, :WAITING, :PERMISSION, "shell"}]
+      assert look(w) == []
+    end
+
+    test "a Codex thread's title written after its file was first read reaches the hub card",
+         c do
+      all = lines("collector/codex_rollout.jsonl")
+      add(codex_path(c), all)
+      w = start(c)
+      look(w)
+      index = Path.join(c.home, ".codex/session_index.jsonl")
+
+      # Codex names the thread with nothing else written to its file.
+      File.write!(
+        index,
+        Jason.encode!(%{"id" => @codex_id, "thread_name" => "Fix the flaky test"}) <> "\n"
+      )
+
+      look(w)
+      assert card(sent(w)) == "Fix the flaky test"
+
+      # Then the person renames it.
+      File.write!(
+        index,
+        Jason.encode!(%{"id" => @codex_id, "thread_name" => "Ship the login fix"}) <> "\n",
+        [:append]
+      )
+
+      look(w)
+      assert card(sent(w)) == "Ship the login fix"
       assert look(w) == []
     end
 

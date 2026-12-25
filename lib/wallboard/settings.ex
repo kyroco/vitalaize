@@ -1403,7 +1403,7 @@ defmodule Wallboard.Settings do
     |> repo_entries()
     |> Enum.map(&repo_entry/1)
     |> Enum.filter(&(&1 && repo_name?(&1.repo)))
-    |> Enum.uniq_by(& &1.repo)
+    |> Enum.uniq_by(&String.downcase(&1.repo))
     |> Enum.with_index()
     |> Enum.map(fn
       {entry, 0} -> merge(shared, entry)
@@ -1463,7 +1463,7 @@ defmodule Wallboard.Settings do
     |> repo_entries()
     |> Enum.map(&repo_entry/1)
     |> Enum.filter(&(&1 && repo_name?(&1.repo)))
-    |> Enum.uniq_by(& &1.repo)
+    |> Enum.uniq_by(&String.downcase(&1.repo))
     |> Enum.with_index()
     |> Enum.map(fn
       {entry, 0} ->
@@ -1687,11 +1687,18 @@ defmodule Wallboard.Settings do
   defp whole(n, _default) when is_integer(n) and n >= 1, do: n
   defp whole(_, default), do: default
 
-  # The file may say `updates: false` or leave `check` out; the rest of the
-  # board only ever sees %{check: true} or %{check: false}.
+  # The file may say `updates: true`, `updates: false`, write the map as a
+  # keyword list or leave `check` out; the rest of the board only ever sees
+  # %{check: true} or %{check: false}.
   defp updates(%{check: check}), do: %{check: check == true}
   defp updates(%{}), do: @defaults.updates
   defp updates(nil), do: @defaults.updates
+  defp updates(true), do: %{check: true}
+
+  defp updates(list) when is_list(list) do
+    if Keyword.keyword?(list), do: updates(Map.new(list)), else: %{check: false}
+  end
+
   defp updates(_), do: %{check: false}
 
   # Where a key is in 1Password, or nil for anything else. A settings

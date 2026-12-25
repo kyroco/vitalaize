@@ -4,24 +4,27 @@ defmodule Wallboard.Settings.Watch do
 
   The VitalAIze app and `vitalaize setup` are programs of their own: they
   write settings.json (see `Wallboard.Settings`) and cannot reach into the
-  one that is running. So the running one looks at that file every two
-  seconds and, when it has changed, loads the settings again. Everything
-  that reads its settings as it goes then uses the new ones, with no
-  restart. The few settings that are only read at the start (the ports,
-  the role, whether other devices need approval) wait for the restart that
-  whoever saved them asks for (see `Wallboard.Setup`): loading again keeps
-  them as they are in use (`Wallboard.Settings.reload!/0`). So whatever
-  happens to the files, a board that is running keeps asking other devices
-  for approval until it stops.
+  one that is running. So the running one looks at that file and at the
+  settings file every two seconds and, when either has changed, loads the
+  settings again. Everything that reads its settings as it goes then uses
+  the new ones, with no restart. The few settings that are only read at
+  the start (the ports, the role, whether other devices need approval)
+  wait for the restart that whoever saved them asks for (see
+  `Wallboard.Setup`): loading again keeps them as they are in use
+  (`Wallboard.Settings.reload!/0`). So whatever happens to the files, a
+  board that is running keeps asking other devices for approval until it
+  stops.
 
-  A file that cannot be read changes nothing: the settings in use stay.
+  A file that cannot be read changes nothing: the settings in use stay
+  until the file is fixed.
 
-  So do they when the settings are no longer where they were at the
-  start: the settings file is gone or another one is found, or the saved
-  settings would now be looked for somewhere else (the folder the board
-  was started in was removed, say). Loading then would fall back to the
-  defaults. The earlier settings stay until the files are back or
-  VitalAIze is restarted.
+  So do they when the settings are no longer where they were at the start:
+  the settings file is gone or another one is found, or the saved settings
+  would now be looked for somewhere else (the folder the board was started
+  in was removed, say). A settings file made where a board started without
+  one was looking is not another one: it is taken up. Loading then would
+  fall back to the defaults. The earlier settings stay until the files are
+  back or VitalAIze is restarted.
   """
 
   use GenServer
@@ -50,11 +53,13 @@ defmodule Wallboard.Settings.Watch do
 
   @impl true
   def handle_info(:look, state) do
+    place = place()
+
     state =
-      if place() == state.place do
-        stamp = stamp(state.place)
+      if same_place?(place, state.place) do
+        stamp = stamp(place)
         if stamp != state.stamp, do: reload(state)
-        %{state | stamp: stamp, moved?: false}
+        %{state | place: place, stamp: stamp, moved?: false}
       else
         # The stamp stays, so a save made meanwhile is taken up once the
         # settings are back where they were.
@@ -77,18 +82,29 @@ defmodule Wallboard.Settings.Watch do
     _ -> :unknown
   end
 
-  # Which file is there now. Saving replaces the file with a new one, so
-  # its number on disk changes even when its size and time do not.
-  defp stamp({_file, saved}) do
-    case File.stat(saved, time: :posix) do
+  # A settings file made where a board with none was looking is the one it
+  # would have used, as long as the saved settings stay where they were.
+  defp same_place?({_file, saved}, {nil, saved}), do: true
+  defp same_place?(place, place), do: true
+  defp same_place?(_place, _was), do: false
+
+  # Which files are there now, so a settings file fixed after a load that
+  # failed is taken up too.
+  defp stamp({file, saved}), do: {file_stamp(file), file_stamp(saved)}
+  defp stamp(_unknown), do: :unknown
+
+  # Saving replaces the file with a new one, so its number on disk changes
+  # even when its size and time do not.
+  defp file_stamp(nil), do: nil
+
+  defp file_stamp(path) do
+    case File.stat(path, time: :posix) do
       {:ok, stat} -> {stat.inode, stat.mtime, stat.size}
       {:error, reason} -> reason
     end
   rescue
     _ -> :unknown
   end
-
-  defp stamp(_unknown), do: :unknown
 
   defp moved(state) do
     Logger.warning(

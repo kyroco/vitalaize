@@ -249,6 +249,30 @@ defmodule Wallboard.Collector.Filter do
   end
 
   @doc """
+  Gives the thread Codex's own name for it, as `title` in `new/1`, and
+  returns `{events, state}`: one event with the new summary when the name
+  changes what the hub shows, none otherwise. Codex can name a thread
+  after its file was first read, with nothing new in the file.
+  """
+  def retitle(state, title) do
+    state = %{state | ctx: Map.put(state.ctx, :title, title)}
+
+    if state.helper or not state.started do
+      {[], state}
+    else
+      {body, state} = summary(state.tally, state)
+
+      if body == state.summary do
+        {[], state}
+      else
+        at = unix(state.tally.last_at)
+        event = event(state.ctx, state.ctx.file, state.position, at, false, summary: body)
+        {[event], %{state | summary: body}}
+      end
+    end
+  end
+
+  @doc """
   The event for a session's live status. `state` is `:working`, `:needs`
   (or `:waiting`) or `:idle`. Options: `why`, the kind of wait
   (`:permission`, `:question`, `:dialog`, `:network`, `:helper`, `:goal`, or
