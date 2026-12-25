@@ -25,3 +25,16 @@ sobelow = "export MIX_ENV=test && mix deps.get >/dev/null && mix sobelow --no-co
 [checks_from]
 list = "ls test/wallboard/*_test.exs | sed 's|.*/||; s|_.*||' | sort -u | sed 's|^|test-|'"
 run = "export MIX_ENV=test && mix deps.get >/dev/null && g=${1#test-} && r= && if [ \"$(id -u)\" = 0 ]; then r='setpriv --bounding-set=-dac_override,-dac_read_search --'; fi && $r mix test --warnings-as-errors test/wallboard/${g}_*test.exs"
+
+# What Landfall runs by itself after each landing: every test file and the
+# same checks. One runner, so two test runs never meet on one machine.
+[after_landing]
+list = "git ls-files 'test/*_test.exs'"
+run = "export MIX_ENV=test && mix deps.get >/dev/null && mix test --warnings-as-errors \"$@\""
+runners = 1
+together = 60
+
+[after_landing.checks]
+format = "mix deps.get >/dev/null && mix format --check-formatted"
+compile = "export MIX_ENV=test && mix deps.get >/dev/null && mix compile --warnings-as-errors --force"
+sobelow = "export MIX_ENV=test && mix deps.get >/dev/null && mix sobelow --no-config --private --exit medium --threshold medium --no-skip --ignore Config.HTTPS"
